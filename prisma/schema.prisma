@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  profile       Profile?
+  trainingPlans TrainingPlan[]
+  workoutLogs   WorkoutLog[]
+  accounts      Account[]
+  sessions      Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Profile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  weightKg         Float?
+  heightCm         Float?
+  age              Int?
+  gender           String?
+  fitnessLevel     String?
+
+  pr5kSeconds          Int?
+  pr10kSeconds         Int?
+  prHalfMaraSeconds    Int?
+
+  squatPrKg        Float?
+  benchPrKg        Float?
+  deadliftPrKg     Float?
+
+  prevHyroxTimeSeconds   Int?
+  prevHyroxCategory      String?
+  targetHyroxTimeSeconds Int?
+  targetCategory         String?
+  targetRaceDate         DateTime?
+  raceLocation           String?
+
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TrainingPlan {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  startDate   DateTime
+  endDate     DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workouts  PlannedWorkout[]
+}
+
+model PlannedWorkout {
+  id               String   @id @default(cuid())
+  planId           String
+  date             DateTime
+  title            String
+  type             String
+  description      String?
+  estimatedMinutes Int?
+  completed        Boolean  @default(false)
+  order            Int      @default(0)
+
+  plan      TrainingPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  exercises PlanExercise[]
+}
+
+model PlanExercise {
+  id          String  @id @default(cuid())
+  workoutId   String
+  name        String
+  sets        Int?
+  reps        String?
+  weightKg    Float?
+  distanceM   Int?
+  durationSec Int?
+  notes       String?
+  order       Int     @default(0)
+
+  workout PlannedWorkout @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+}
+
+model WorkoutLog {
+  id          String   @id @default(cuid())
+  userId      String
+  date        DateTime
+  title       String
+  type        String
+  notes       String?
+  rpe         Int?
+  durationMin Int?
+  completed   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercises LogExercise[]
+}
+
+model LogExercise {
+  id          String  @id @default(cuid())
+  logId       String
+  name        String
+  sets        Int?
+  reps        Int?
+  weightKg    Float?
+  distanceM   Int?
+  durationSec Int?
+  notes       String?
+
+  log WorkoutLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+}
