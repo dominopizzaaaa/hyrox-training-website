@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
+import Anthropic from "@anthropic-ai/sdk";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatTime } from "@/lib/utils";
 
-const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5:7b";
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 type WorkoutInput = {
   date: string;
@@ -51,7 +51,6 @@ export async function POST(req: Request) {
   const prevTime = profile.prevHyroxTimeSeconds ? formatTime(profile.prevHyroxTimeSeconds) : "first race";
   const isFemale = profile.gender === "female";
 
-  // Accept startDate + raceDate from client, or fall back to weeks
   const startStr: string = body.startDate ?? (() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -88,6 +87,7 @@ PLAN RULES:
 - 1-2 rest/recovery days per week
 - Mix: long_run, tempo_run, intervals, strength_legs, strength_upper, hyrox_circuit, hyrox_simulation, active_recovery, rest
 - Include sets/reps/weights for strength, distances/durations for cardio
+- reps must always be a string (e.g. "8", "3x8", "10-12"), never a number
 
 Return ONLY a JSON object, no markdown, no explanation, exactly this shape:
 {
@@ -112,7 +112,6 @@ Return ONLY a JSON object, no markdown, no explanation, exactly this shape:
 
 Generate exactly ${totalDays} workout objects (one per day from ${startStr} to ${endStr}). Output JSON only.`;
 
-  // Stream SSE to client
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -122,87 +121,49 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
       }
 
       try {
-        send({ type: "status", message: "Connecting to Qwen AI…" });
+        send({ type: "status", message: "Connecting to Claude AI…" });
 
-        // Call Ollama with streaming enabled
-        const ollamaRes = await fetch(`${OLLAMA_URL}/api/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: OLLAMA_MODEL,
-            prompt,
-            stream: true,
-            options: { temperature: 0.3, num_predict: 12000 },
-          }),
-          signal: AbortSignal.timeout(300_000),
+        const claudeStream = anthropic.messages.stream({
+          model: "claude-haiku-4-5-20251001",
+          max_tokens: 16000,
+          messages: [{ role: "user", content: prompt }],
         });
 
-        if (!ollamaRes.ok) {
-          send({ type: "error", message: `Ollama error ${ollamaRes.status}` });
-          controller.close();
-          return;
-        }
+        send({ type: "status", message: "Claude is thinking…" });
 
-        send({ type: "status", message: "Qwen is thinking…" });
-
-        const reader = ollamaRes.body!.getReader();
-        const dec = new TextDecoder();
         let fullText = "";
-        let lastSentCount = 0;
-        let partialLine = "";
         let thinkBuffer = "";
         let lastThinkSent = 0;
+        let lastSentCount = 0;
 
-        // Parse the streaming JSON lines from Ollama
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        for await (const event of claudeStream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            const token = event.delta.text;
+            fullText += token;
+            thinkBuffer += token;
 
-          const chunk = dec.decode(value);
-          const lines = (partialLine + chunk).split("\n");
-          partialLine = lines.pop() ?? "";
+            // Throttle thinking updates to every 50ms
+            const now = Date.now();
+            if (thinkBuffer.length > 0 && now - lastThinkSent > 50) {
+              send({ type: "thinking", text: thinkBuffer });
+              thinkBuffer = "";
+              lastThinkSent = now;
+            }
 
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const parsed = JSON.parse(line);
-              const token: string = parsed.response ?? "";
-              fullText += token;
-              thinkBuffer += token;
-            } catch {
-              // partial JSON line, skip
+            // Count workout entries accumulated so far
+            const count = (fullText.match(/"date"\s*:/g) ?? []).length;
+            if (count > lastSentCount) {
+              lastSentCount = count;
+              send({ type: "progress", message: `Building workouts… (${count} sessions planned)`, count });
             }
           }
-
-          // Stream raw tokens to client so user can watch AI think
-          const now = Date.now();
-          if (thinkBuffer.length > 0 && now - lastThinkSent > 50) {
-            send({ type: "thinking", text: thinkBuffer });
-            thinkBuffer = "";
-            lastThinkSent = now;
-          }
-
-          // Count how many workouts we've accumulated so far
-          const workoutMatches = fullText.match(/"date"\s*:/g);
-          const count = workoutMatches?.length ?? 0;
-          if (count > lastSentCount) {
-            lastSentCount = count;
-            send({
-              type: "progress",
-              message: `Building workouts… (${count} sessions planned)`,
-              count,
-            });
-          }
         }
 
-        // Flush remaining think buffer
-        if (thinkBuffer.length > 0) {
-          send({ type: "thinking", text: thinkBuffer });
-        }
+        // Flush remaining tokens
+        if (thinkBuffer.length > 0) send({ type: "thinking", text: thinkBuffer });
 
         send({ type: "status", message: "Saving plan to your calendar…" });
 
-        // Parse JSON
         let planData: {
           name: string;
           description: string;
@@ -225,8 +186,7 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
           return;
         }
 
-        // Save to DB in batches, streaming each week as it saves
-        const BATCH = 7; // one week at a time
+        const BATCH = 7;
         const plan = await prisma.trainingPlan.create({
           data: {
             userId,
@@ -270,23 +230,10 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
             )
           );
           allWorkouts.push(...created);
-
-          // Stream each batch of saved workouts to the client so calendar updates live
-          send({
-            type: "workouts",
-            workouts: created,
-            saved: allWorkouts.length,
-            total: planData.workouts.length,
-          });
+          send({ type: "workouts", workouts: created, saved: allWorkouts.length, total: planData.workouts.length });
         }
 
-        // Final: send the complete plan
-        const fullPlan = {
-          ...plan,
-          workouts: allWorkouts,
-        };
-
-        send({ type: "done", plan: fullPlan });
+        send({ type: "done", plan: { ...plan, workouts: allWorkouts } });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Unknown error";
         send({ type: "error", message: msg });

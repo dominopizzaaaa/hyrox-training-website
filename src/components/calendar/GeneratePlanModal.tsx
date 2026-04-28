@@ -75,7 +75,7 @@ export default function GeneratePlanModal({
               </div>
               <div>
                 <h2 className="text-white font-black text-lg">Generate AI Plan</h2>
-                <p className="text-white/40 text-xs">Powered by Qwen (local)</p>
+                <p className="text-white/40 text-xs">Powered by Claude AI</p>
               </div>
             </div>
             <button onClick={onClose} className="text-white/40 hover:text-white">

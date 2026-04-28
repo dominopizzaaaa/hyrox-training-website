@@ -250,7 +250,7 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
 
     setGenerating(true);
     setShowGenerateModal(false);
-    setGenStatus("Connecting to Qwen AI…");
+    setGenStatus("Connecting to Claude AI…");
     setGenSaved(0);
     setGenTotal(days);
     setThinkingText("");
@@ -517,7 +517,7 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
             {genTotal > 0 && <span className="text-white/40 text-xs tabular-nums">{genSaved}/{genTotal} saved</span>}
           </div>
           <div ref={thinkingRef} className="px-5 py-4 font-mono text-xs text-green-400/80 leading-relaxed h-40 overflow-y-auto whitespace-pre-wrap break-all">
-            {thinkingText || <span className="text-white/20 italic">Waiting for Qwen…</span>}
+            {thinkingText || <span className="text-white/20 italic">Waiting for Claude…</span>}
             {thinkingText && <span className="inline-block w-1.5 h-3.5 bg-green-400 ml-0.5 align-middle animate-pulse" />}
           </div>
           {genTotal > 0 && (
