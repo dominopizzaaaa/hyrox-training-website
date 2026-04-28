@@ -19,7 +19,7 @@ type WorkoutInput = {
 type ExerciseInput = {
   name: string;
   sets?: number;
-  reps?: string;
+  reps?: string | number;
   weightKg?: number;
   distanceM?: number;
   durationSec?: number;
@@ -256,7 +256,7 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
                     create: (w.exercises ?? []).map((e: ExerciseInput, idx: number) => ({
                       name: e.name,
                       sets: e.sets ?? null,
-                      reps: e.reps ?? null,
+                      reps: e.reps != null ? String(e.reps) : null,
                       weightKg: e.weightKg ?? null,
                       distanceM: e.distanceM ?? null,
                       durationSec: e.durationSec ?? null,
