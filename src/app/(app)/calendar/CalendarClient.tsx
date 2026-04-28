@@ -59,6 +59,9 @@ export default function CalendarClient({
   const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [genStatus, setGenStatus] = useState("");
+  const [genSaved, setGenSaved] = useState(0);
+  const [genTotal, setGenTotal] = useState(0);
 
   const activePlan = localPlans[0] ?? null;
 
@@ -151,7 +154,20 @@ export default function CalendarClient({
   async function handleGeneratePlan(weeks: number) {
     setGenerating(true);
     setShowGenerateModal(false);
-    const toastId = toast.loading("AI is building your personalised plan…");
+    setGenStatus("Connecting to Qwen AI…");
+    setGenSaved(0);
+    setGenTotal(weeks * 7);
+
+    // Create a stub plan immediately so the calendar shows it filling in
+    const stubPlanId = `generating-${Date.now()}`;
+    const stubPlan: Plan = {
+      id: stubPlanId,
+      name: `Generating ${weeks}-Week Plan…`,
+      startDate: new Date().toISOString(),
+      endDate: new Date().toISOString(),
+      workouts: [],
+    };
+    setLocalPlans([stubPlan, ...localPlans]);
 
     try {
       const res = await fetch("/api/plan/generate", {
@@ -160,21 +176,74 @@ export default function CalendarClient({
         body: JSON.stringify({ weeks }),
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? "Generation failed");
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? "Generation failed");
       }
 
-      const newPlan = await res.json();
-      setLocalPlans([newPlan, ...localPlans]);
-      toast.success("Training plan generated! 🚀", { id: toastId });
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buffer = "";
+      let finalPlan: Plan | null = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += dec.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const event = JSON.parse(line.slice(6));
+
+            if (event.type === "status") {
+              setGenStatus(event.message);
+            } else if (event.type === "progress") {
+              setGenStatus(event.message);
+            } else if (event.type === "workouts") {
+              // Paint new workouts onto the stub plan live
+              setGenSaved(event.saved);
+              setLocalPlans((prev) =>
+                prev.map((p) =>
+                  p.id === stubPlanId
+                    ? { ...p, workouts: [...p.workouts, ...event.workouts] }
+                    : p
+                )
+              );
+              // Jump calendar to the first workout's month
+              if (event.workouts.length > 0 && event.saved <= 7) {
+                setCurrentMonth(new Date(event.workouts[0].date));
+              }
+            } else if (event.type === "done") {
+              finalPlan = event.plan;
+            } else if (event.type === "error") {
+              throw new Error(event.message);
+            }
+          } catch (parseErr) {
+            // skip malformed SSE lines
+          }
+        }
+      }
+
+      if (finalPlan) {
+        // Replace stub with the real plan
+        setLocalPlans((prev) =>
+          prev.map((p) => (p.id === stubPlanId ? finalPlan! : p))
+        );
+        toast.success("Training plan ready! 🚀");
+      }
     } catch (e: unknown) {
-      toast.error(
-        e instanceof Error ? e.message : "Failed to generate plan",
-        { id: toastId }
-      );
+      // Remove stub on error
+      setLocalPlans((prev) => prev.filter((p) => p.id !== stubPlanId));
+      toast.error(e instanceof Error ? e.message : "Failed to generate plan");
     } finally {
       setGenerating(false);
+      setGenStatus("");
+      setGenSaved(0);
+      setGenTotal(0);
     }
   }
 
@@ -334,6 +403,33 @@ export default function CalendarClient({
             <Sparkles className="w-5 h-5" />
             Generate AI Plan
           </button>
+        </div>
+      )}
+
+      {/* Live generation status banner */}
+      {generating && (
+        <div className="mt-4 bg-[#FF4D00]/10 border border-[#FF4D00]/30 rounded-2xl p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-2.5 h-2.5 rounded-full bg-[#FF4D00] animate-pulse" />
+            <span className="text-[#FF4D00] font-semibold text-sm">{genStatus || "Generating…"}</span>
+          </div>
+          {genTotal > 0 && (
+            <>
+              <div className="flex justify-between text-xs text-white/40 mb-1">
+                <span>{genSaved} sessions saved to calendar</span>
+                <span>{genTotal} total</span>
+              </div>
+              <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#FF4D00] rounded-full transition-all duration-500"
+                  style={{ width: `${genTotal > 0 ? (genSaved / genTotal) * 100 : 5}%` }}
+                />
+              </div>
+              <p className="text-white/30 text-xs mt-2">
+                Workouts are appearing on the calendar as they&apos;re generated — scroll through the months!
+              </p>
+            </>
+          )}
         </div>
       )}
 

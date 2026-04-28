@@ -21,6 +21,7 @@ model User {
   workoutLogs   WorkoutLog[]
   accounts      Account[]
   sessions      Session[]
+  savedEvents   SavedEvent[]
 }
 
 model Account {
@@ -154,3 +155,16 @@ model LogExercise {
 
   log WorkoutLog @relation(fields: [logId], references: [id], onDelete: Cascade)
 }
+
+model SavedEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  eventId   String
+  going     Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+}
+
