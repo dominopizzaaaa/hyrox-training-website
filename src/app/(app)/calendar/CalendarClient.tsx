@@ -78,13 +78,11 @@ export default function CalendarClient({
 
   function getWorkoutsForDay(date: Date): Workout[] {
     if (!activePlan) return [];
+    const key = format(date, "yyyy-MM-dd");
     return activePlan.workouts.filter((w) => {
-      const d = new Date(w.date);
-      return (
-        d.getFullYear() === date.getFullYear() &&
-        d.getMonth() === date.getMonth() &&
-        d.getDate() === date.getDate()
-      );
+      // Parse date string directly to avoid UTC-to-local day shift
+      const dateStr = typeof w.date === "string" ? w.date.slice(0, 10) : format(new Date(w.date), "yyyy-MM-dd");
+      return dateStr === key;
     });
   }
 
@@ -151,12 +149,17 @@ export default function CalendarClient({
     toast.success(completed ? "Workout complete! 🎉" : "Marked incomplete");
   }
 
-  async function handleGeneratePlan(weeks: number) {
+  async function handleGeneratePlan(startDate: string, raceDate: string) {
+    const start = new Date(startDate);
+    const end = new Date(raceDate);
+    const days = Math.max(7, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    const weeks = Math.round(days / 7);
+
     setGenerating(true);
     setShowGenerateModal(false);
     setGenStatus("Connecting to Qwen AI…");
     setGenSaved(0);
-    setGenTotal(weeks * 7);
+    setGenTotal(days);
 
     // Create a stub plan immediately so the calendar shows it filling in
     const stubPlanId = `generating-${Date.now()}`;
@@ -173,7 +176,7 @@ export default function CalendarClient({
       const res = await fetch("/api/plan/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ weeks }),
+        body: JSON.stringify({ startDate, raceDate }),
       });
 
       if (!res.ok || !res.body) {
@@ -444,7 +447,7 @@ export default function CalendarClient({
       {showGenerateModal && (
         <GeneratePlanModal
           profile={profile}
-          onGenerate={handleGeneratePlan}
+          onGenerate={(startDate: string, raceDate: string) => handleGeneratePlan(startDate, raceDate)}
           onClose={() => setShowGenerateModal(false)}
         />
       )}

@@ -43,7 +43,6 @@ export async function POST(req: Request) {
   if (!profile) return NextResponse.json({ error: "Complete your profile first" }, { status: 400 });
 
   const body = await req.json();
-  const weeks: number = body.weeks ?? 8;
 
   const pr5k = profile.pr5kSeconds ? formatTime(profile.pr5kSeconds) : "unknown";
   const pr10k = profile.pr10kSeconds ? formatTime(profile.pr10kSeconds) : "unknown";
@@ -52,12 +51,22 @@ export async function POST(req: Request) {
   const prevTime = profile.prevHyroxTimeSeconds ? formatTime(profile.prevHyroxTimeSeconds) : "first race";
   const isFemale = profile.gender === "female";
 
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() + 1);
-  const startStr = startDate.toISOString().split("T")[0];
-  const endDate = new Date(startDate);
-  endDate.setDate(endDate.getDate() + weeks * 7 - 1);
-  const endStr = endDate.toISOString().split("T")[0];
+  // Accept startDate + raceDate from client, or fall back to weeks
+  const startStr: string = body.startDate ?? (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().split("T")[0];
+  })();
+  const endStr: string = body.raceDate ?? (() => {
+    const fallbackWeeks: number = body.weeks ?? 8;
+    const d = new Date(startStr);
+    d.setDate(d.getDate() + fallbackWeeks * 7 - 1);
+    return d.toISOString().split("T")[0];
+  })();
+
+  const msPerDay = 1000 * 60 * 60 * 24;
+  const totalDays = Math.max(7, Math.round((new Date(endStr).getTime() - new Date(startStr).getTime()) / msPerDay) + 1);
+  const weeks = Math.round(totalDays / 7);
 
   const prompt = `You are an elite Hyrox coach. Generate a ${weeks}-week Hyrox training plan as JSON.
 
@@ -68,7 +77,7 @@ ATHLETE:
 - 5K: ${pr5k}, 10K: ${pr10k}, Half Marathon: ${prHalfMara}
 - Squat: ${profile.squatPrKg ?? "?"}kg, Bench: ${profile.benchPrKg ?? "?"}kg, Deadlift: ${profile.deadliftPrKg ?? "?"}kg
 - Previous Hyrox: ${prevTime}, TARGET: ${targetTime}
-- Race date: ${profile.targetRaceDate ? new Date(profile.targetRaceDate).toISOString().split("T")[0] : "~" + endStr}
+- Race date: ${endStr}
 - Plan: ${startStr} to ${endStr}
 
 HYROX FORMAT (${isFemale ? "Women's" : "Men's"} Open):
@@ -101,7 +110,7 @@ Return ONLY a JSON object, no markdown, no explanation, exactly this shape:
   ]
 }
 
-Generate exactly ${weeks * 7} workout objects (one per day from ${startStr} to ${endStr}). Output JSON only.`;
+Generate exactly ${totalDays} workout objects (one per day from ${startStr} to ${endStr}). Output JSON only.`;
 
   // Stream SSE to client
   const encoder = new TextEncoder();
