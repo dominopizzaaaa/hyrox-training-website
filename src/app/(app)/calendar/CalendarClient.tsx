@@ -70,19 +70,11 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
   const [genStatus, setGenStatus] = useState("");
   const [genSaved, setGenSaved] = useState(0);
   const [genTotal, setGenTotal] = useState(0);
-  const [thinkingText, setThinkingText] = useState("");
-  const thinkingRef = useRef<HTMLDivElement>(null);
 
   // Quick-add state
   const [addingOnDate, setAddingOnDate] = useState<string | null>(null);
   const [draft, setDraft] = useState<NewWorkoutDraft>({ date: "", title: "", type: "hyrox_circuit", estimatedMinutes: 60 });
   const addFormRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (thinkingRef.current) {
-      thinkingRef.current.scrollTop = thinkingRef.current.scrollHeight;
-    }
-  }, [thinkingText]);
 
   // Close add-form on outside click
   useEffect(() => {
@@ -250,10 +242,9 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
 
     setGenerating(true);
     setShowGenerateModal(false);
-    setGenStatus("Connecting to Claude AI…");
+    setGenStatus("Building your personalised plan…");
     setGenSaved(0);
     setGenTotal(days);
-    setThinkingText("");
 
     const stubPlanId = `generating-${Date.now()}`;
     const stubPlan: Plan = { id: stubPlanId, name: `Generating ${weeks}-Week Plan…`, startDate: new Date().toISOString(), endDate: new Date().toISOString(), workouts: [] };
@@ -282,9 +273,7 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
           if (!line.startsWith("data: ")) continue;
           try {
             const event = JSON.parse(line.slice(6));
-            if (event.type === "thinking") {
-              setThinkingText((t) => (t + event.text).slice(-2000));
-            } else if (event.type === "status") {
+            if (event.type === "status") {
               setGenStatus(event.message);
             } else if (event.type === "progress") {
               setGenStatus(event.message);
@@ -317,7 +306,6 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
       setGenStatus("");
       setGenSaved(0);
       setGenTotal(0);
-      setThinkingText("");
     }
   }
 
@@ -506,29 +494,31 @@ export default function CalendarClient({ plans, profile }: { plans: Plan[]; prof
         </div>
       )}
 
-      {/* AI generation panel */}
+      {/* Generation progress panel */}
       {generating && (
-        <div className="mt-4 bg-[#0d0d1a] border border-[#FF4D00]/30 rounded-2xl overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-3 border-b border-white/8 bg-[#FF4D00]/8">
+        <div className="mt-4 bg-white/3 border border-[#FF4D00]/30 rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-white/8">
             <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-[#FF4D00] animate-pulse" />
-              <span className="text-[#FF4D00] font-semibold text-sm">{genStatus || "Generating…"}</span>
+              <div className="w-2.5 h-2.5 rounded-full bg-[#FF4D00] animate-pulse" />
+              <span className="text-[#FF4D00] font-semibold text-sm">{genStatus || "Building plan…"}</span>
             </div>
-            {genTotal > 0 && <span className="text-white/40 text-xs tabular-nums">{genSaved}/{genTotal} saved</span>}
-          </div>
-          <div ref={thinkingRef} className="px-5 py-4 font-mono text-xs text-green-400/80 leading-relaxed h-40 overflow-y-auto whitespace-pre-wrap break-all">
-            {thinkingText || <span className="text-white/20 italic">Waiting for Claude…</span>}
-            {thinkingText && <span className="inline-block w-1.5 h-3.5 bg-green-400 ml-0.5 align-middle animate-pulse" />}
+            {genTotal > 0 && (
+              <span className="text-white/40 text-xs tabular-nums font-mono">{genSaved}/{genTotal}</span>
+            )}
           </div>
           {genTotal > 0 && (
-            <div className="px-5 pb-4">
-              <div className="flex justify-between text-xs text-white/30 mb-1.5">
-                <span>{genSaved} sessions on calendar</span>
+            <div className="px-5 py-4">
+              <div className="flex justify-between text-xs text-white/30 mb-2">
+                <span>{genSaved} sessions saved to calendar</span>
                 <span>{Math.round((genSaved / genTotal) * 100)}%</span>
               </div>
-              <div className="h-1.5 bg-white/8 rounded-full overflow-hidden">
-                <div className="h-full bg-[#FF4D00] rounded-full transition-all duration-500" style={{ width: `${Math.max(2, (genSaved / genTotal) * 100)}%` }} />
+              <div className="h-2 bg-white/8 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#FF4D00] rounded-full transition-all duration-300"
+                  style={{ width: `${Math.max(3, (genSaved / genTotal) * 100)}%` }}
+                />
               </div>
+              <p className="text-white/25 text-xs mt-2">Scroll through the months to see your plan appearing</p>
             </div>
           )}
         </div>
