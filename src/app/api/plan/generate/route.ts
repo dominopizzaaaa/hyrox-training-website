@@ -149,6 +149,9 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
         const dec = new TextDecoder();
         let fullText = "";
         let lastSentCount = 0;
+        let partialLine = "";
+        let thinkBuffer = "";
+        let lastThinkSent = 0;
 
         // Parse the streaming JSON lines from Ollama
         while (true) {
@@ -156,14 +159,27 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
           if (done) break;
 
           const chunk = dec.decode(value);
-          for (const line of chunk.split("\n")) {
+          const lines = (partialLine + chunk).split("\n");
+          partialLine = lines.pop() ?? "";
+
+          for (const line of lines) {
             if (!line.trim()) continue;
             try {
               const parsed = JSON.parse(line);
-              fullText += parsed.response ?? "";
+              const token: string = parsed.response ?? "";
+              fullText += token;
+              thinkBuffer += token;
             } catch {
-              // partial line, skip
+              // partial JSON line, skip
             }
+          }
+
+          // Stream raw tokens to client so user can watch AI think
+          const now = Date.now();
+          if (thinkBuffer.length > 0 && now - lastThinkSent > 50) {
+            send({ type: "thinking", text: thinkBuffer });
+            thinkBuffer = "";
+            lastThinkSent = now;
           }
 
           // Count how many workouts we've accumulated so far
@@ -177,6 +193,11 @@ Generate exactly ${totalDays} workout objects (one per day from ${startStr} to $
               count,
             });
           }
+        }
+
+        // Flush remaining think buffer
+        if (thinkBuffer.length > 0) {
+          send({ type: "thinking", text: thinkBuffer });
         }
 
         send({ type: "status", message: "Saving plan to your calendar…" });

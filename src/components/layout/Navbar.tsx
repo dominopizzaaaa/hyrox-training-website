@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import {
-  LayoutDashboard, Calendar, Target, Globe, TrendingUp, LogOut, Menu, X
+  LayoutDashboard, Calendar, Target, Globe, TrendingUp, LogOut, Menu, X, UserCircle
 } from "lucide-react";
 import { useState } from "react";
 
@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { href: "/goals", label: "Goals", icon: Target },
   { href: "/progress", label: "Progress", icon: TrendingUp },
   { href: "/events", label: "Events", icon: Globe },
+  { href: "/account", label: "Account", icon: UserCircle },
 ];
 
 export default function Navbar() {

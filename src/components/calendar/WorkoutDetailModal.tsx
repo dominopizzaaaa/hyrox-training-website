@@ -1,6 +1,6 @@
 "use client";
 
-import { X, CheckCircle, Clock, Dumbbell } from "lucide-react";
+import { X, CheckCircle, Clock, Dumbbell, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { getWorkoutType, formatTime } from "@/lib/utils";
 
@@ -31,10 +31,12 @@ export default function WorkoutDetailModal({
   workout,
   onClose,
   onToggleComplete,
+  onDelete,
 }: {
   workout: Workout;
   onClose: () => void;
   onToggleComplete: (id: string, completed: boolean) => void;
+  onDelete?: (id: string) => void;
 }) {
   const wType = getWorkoutType(workout.type);
 
@@ -120,18 +122,27 @@ export default function WorkoutDetailModal({
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-white/10">
+        <div className="p-6 border-t border-white/10 flex gap-2">
           <button
             onClick={() => onToggleComplete(workout.id, !workout.completed)}
-            className={`w-full flex items-center justify-center gap-2 font-semibold py-3 rounded-xl transition-all ${
+            className={`flex-1 flex items-center justify-center gap-2 font-semibold py-3 rounded-xl transition-all ${
               workout.completed
                 ? "bg-green-500/20 border border-green-500/30 text-green-400 hover:bg-green-500/30"
                 : "bg-[#FF4D00] hover:bg-[#e64400] text-white"
             }`}
           >
             <CheckCircle className="w-5 h-5" />
-            {workout.completed ? "✓ Completed — Click to undo" : "Mark as Complete"}
+            {workout.completed ? "✓ Completed — Undo" : "Mark Complete"}
           </button>
+          {onDelete && (
+            <button
+              onClick={() => onDelete(workout.id)}
+              className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-all"
+              title="Delete workout"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>
